@@ -1,0 +1,10 @@
+<resources>
+    <settings>
+        <setting propertyKey="@Properties.relayUrl" title="@Strings.RelayUrlTitle">
+            <settingConfig type="alphaNumeric"/>
+        </setting>
+        <setting propertyKey="@Properties.faceKey" title="@Strings.FaceKeyTitle">
+            <settingConfig type="alphaNumeric"/>
+        </setting>
+    </settings>
+</resources>

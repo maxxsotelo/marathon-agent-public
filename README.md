@@ -88,12 +88,17 @@ If Garmin data is missing, hard sessions are blocked and easy ones still clear: 
   takes over when the daily agent can't finish a task. Both read the same `CLAUDE.md` and pass
   the same coded gate, so neither can talk its way past a limit.
 - **It learns, carefully.** A training ledger (`scripts/ledger.py`: every activity with my
-  post-run effort rating, daily vitals, plan against what I actually did) feeds three models
+  post-run effort rating, daily vitals, plan against what I actually did) feeds four models
   retrained every Sunday (`scripts/learn_weekly.py`):
   - efficiency: what heat and hills cost me;
   - pace: heart rate to pace, recent runs weighted most, moving at most 5 s/km a week, and only
     for zones I have actually run;
-  - habits: where planned sessions slip.
+  - habits: where planned sessions slip;
+  - fitness trend (`scripts/trend_model.py`): a Kalman changing-trend model of heat- and
+    hill-corrected efficiency, giving fitness now and the improvement rate with 95 % ranges. It
+    predicts each new run before seeing it and re-scores itself against a straight line every week.
+    Training experiments (`scripts/trend_experiment.py`) are registered before a block starts and
+    scored by it afterwards.
 
   They are plain numpy weighted least squares and logistic regression, and every effect comes
   with a standard error, so a model says "not clear yet" instead of guessing. Models suggest;
@@ -106,6 +111,24 @@ If Garmin data is missing, hard sessions are blocked and easy ones still clear: 
   Philippine time; the cloud container runs on UTC, which had silently shifted "today".
 - **Tested.** 20 unit tests run the gate against a simulated Garmin account, covering every
   block, consult and fail-closed path.
+- **The plan on my wrist.** A deterministic feed builder (`scripts/watch_feed.py`) turns the
+  week plan, gate verdicts and ledger into a small JSON feed. GitHub Actions publishes it to
+  Cloudflare KV, and a read-only Cloudflare Worker (`relay/`) serves it to a Connect IQ watch app
+  on my Forerunner 165 (`watchface/spike/`: the working proof of concept; the full face is designed in
+  `docs/superpowers/specs/2026-12-10-fr165-watch-face-design.md`). The face shows today's session
+  and verdict, and the feed carries an expiry so old coach data is never shown as current.
+- **A no-AI morning check.** `ci_morning_check.py` runs in GitHub Actions at 7:15 every day: readiness,
+  the gate for today's sessions, yesterday's runs, nutrition and token age. It opens with an
+  "At a glance" block and lands as a GitHub issue and an email. No LLM is involved, so it costs
+  nothing and gives the same answer every time.
+- **Audits that test my assumptions.** Durability (`scripts/durability.py`: how much heart rate drifts
+  up at the same speed as a run goes on), heart-rate zones (`scripts/hr_zone_audit.py`) and stride vs cadence
+  (`scripts/stride_audit.py`: steady 10-second segments from per-second data, with the cut-offs set
+  before looking). The stride audit found that at speed I get faster mostly by lengthening my step.
+- **Block reviews by two models.** Every training month (and quarter), `scripts/review_calendar.py`
+  and `scripts/review_packet.py` build a review packet. Gemini and Claude each write an analysis
+  without seeing the other's, then critique each other, and I make the decision
+  (`docs/REVIEW_PROTOCOL.md`).
 - **Physiology computed in software.** The Kiat Engine (`core_physiological_engine.py`)
   computes training readiness, TRIMP, aerobic decoupling, cardiac drift and EPOC from a
   Forerunner 165's lap data: metrics the watch itself doesn't provide.
@@ -139,8 +162,11 @@ memory, all versioned in git.
 | Sensors | `sensor_fetch_garmin.py`, `sensor_pre_schedule_check.py` (the gate), `sensor_nutrition_audit.py` |
 | Engines | `core_common.py`, `core_physiological_engine.py`, `core_progress_tracker.py`, `core_plan_checks.py`, `core_strength_progression.py`, `core_run_analysis.py`, `core_block_auditor.py` |
 | Actuators | `actuator_workout_generator.py` (runs, bike), `actuator_session_uploader.py` (lifting, cardio, treadmill) |
-| Learning | `scripts/ledger.py` (training ledger), `scripts/learn_weekly.py` (Sunday retrain), `scripts/efficiency_model.py`, `scripts/pace_model.py`, `scripts/habit_model.py`, `scripts/model_utils.py` |
-| Reviews | `scripts/telemetry_review.py` (the rerunnable telemetry packet), `core_run_card.py` (the after-run card) |
+| Learning | `scripts/ledger.py` (training ledger), `scripts/learn_weekly.py` (Sunday retrain), `scripts/efficiency_model.py`, `scripts/pace_model.py`, `scripts/habit_model.py`, `scripts/trend_model.py`, `scripts/trend_experiment.py`, `scripts/model_utils.py` |
+| Reviews | `scripts/telemetry_review.py` (the rerunnable telemetry packet), `scripts/review_calendar.py` and `scripts/review_packet.py` (block reviews), `core_run_card.py` (the after-run card) |
+| Morning check | `ci_morning_check.py`, `core_scorecard.py`, `.github/workflows/morning_check.yml` |
+| Audits | `scripts/durability.py`, `scripts/hr_zone_audit.py`, `scripts/stride_audit.py` |
+| Watch | `scripts/watch_feed.py` (feed builder), `relay/` (Cloudflare Worker), `watchface/spike/` (Connect IQ app) |
 | Research | `knowledge_base/PRINCIPLES.md`, `knowledge_base/RESEARCH_LOG.md`, book and paper summaries |
 | Design | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md): full map, loops, decisions and open items |
 
@@ -155,6 +181,10 @@ memory, all versioned in git.
 4. **Two agents and a learning layer (now):** Gemini runs the daily loop and Claude builds and
    backs it up, both under one rulebook. A no-AI morning check runs in GitHub Actions. A training
    ledger and three personal models retrain every Sunday.
+5. **Out of the chat window (December 2026):** the coach's plan reaches my watch through a
+   Cloudflare relay, the morning check emails me, audits test my own assumptions, and monthly
+   block reviews pit two models against each other before I decide. A time-series
+   model now tracks fitness run by run, and training blocks are pre-registered experiments.
 
 ## Running it
 

@@ -1,0 +1,223 @@
+name: Watch face build (FR165)
+
+# Downloads the Connect IQ SDK and device files fresh in every run (Garmin licence:
+# never commit or cache them) and compiles watchface/<project> into an .iq.
+#
+# Trigger: workflow_dispatch only (mode=agreement | build, project=<folder under watchface/>),
+# so the build logs in to Garmin only when the athlete asks.
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "agreement = print the SDK agreement and its hash; build = compile the .iq"
+        type: choice
+        options:
+          - build
+          - agreement
+        default: build
+      project:
+        description: "Folder under watchface/"
+        type: string
+        default: spike
+
+permissions:
+  contents: read
+
+env:
+  CIQ_CLI_VERSION: v0.8.4
+  CIQ_SDK_VERSION: ${{ vars.CIQ_SDK_VERSION || '^8.0.0' }}
+  CIQ_AGREEMENT_HASH: ${{ vars.CIQ_AGREEMENT_HASH || 'CC737BBBA104D7740D5BBCF27D0F6382' }}
+
+jobs:
+  agreement:
+    if: inputs.mode == 'agreement'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+          cache: false
+
+      # Pinned tag via the Go module proxy; sum.golang.org makes it tamper-evident.
+      - name: Install connect-iq-sdk-manager CLI
+        run: |
+          set -euo pipefail
+          go install "github.com/lindell/connect-iq-sdk-manager-cli@${CIQ_CLI_VERSION}"
+          BIN="$(go env GOPATH)/bin"
+          ls -l "$BIN"
+          CIQ=""
+          for name in connect-iq-sdk-manager-cli connect-iq-sdk-manager; do
+            if [ -x "$BIN/$name" ]; then CIQ="$BIN/$name"; break; fi
+          done
+          if [ -z "$CIQ" ]; then
+            echo "::error::connect-iq-sdk-manager binary not found in $BIN"
+            exit 1
+          fi
+          echo "$BIN" >> "$GITHUB_PATH"
+          echo "CIQ=$CIQ" >> "$GITHUB_ENV"
+          echo "Installed: $CIQ"
+
+      - name: Show agreement and acceptance hash
+        run: |
+          set -euo pipefail
+          echo "== $(basename "$CIQ") agreement view =="
+          "$CIQ" agreement view 2>&1 | tee "$RUNNER_TEMP/agreement.txt"
+          echo
+          echo "== $(basename "$CIQ") agreement --help =="
+          "$CIQ" agreement --help 2>&1 | tee "$RUNNER_TEMP/agreement_help.txt"
+          echo
+          echo "== $(basename "$CIQ") agreement view --help =="
+          "$CIQ" agreement view --help 2>&1 | tee "$RUNNER_TEMP/agreement_view_help.txt"
+          echo
+          echo "== $(basename "$CIQ") agreement accept --help =="
+          "$CIQ" agreement accept --help 2>&1 | tee "$RUNNER_TEMP/agreement_accept_help.txt"
+          {
+            echo "## Connect IQ SDK agreement"
+            echo
+            echo "CLI: \`$(basename "$CIQ")\` ${CIQ_CLI_VERSION}"
+            echo
+            echo "Read the agreement below. If you accept it, set the repository variable"
+            echo "\`CIQ_AGREEMENT_HASH\` to the acceptance hash it shows."
+            echo
+            echo '### `agreement view`'
+            echo '```'
+            cat "$RUNNER_TEMP/agreement.txt"
+            echo '```'
+            echo
+            echo '### `agreement accept --help`'
+            echo '```'
+            cat "$RUNNER_TEMP/agreement_accept_help.txt"
+            echo '```'
+            echo
+            echo '### `agreement --help`'
+            echo '```'
+            cat "$RUNNER_TEMP/agreement_help.txt"
+            echo '```'
+            echo
+            echo '### `agreement view --help`'
+            echo '```'
+            cat "$RUNNER_TEMP/agreement_view_help.txt"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  build:
+    if: inputs.mode == 'build'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      PROJECT: ${{ inputs.project || 'spike' }}
+    steps:
+      # Only true/false reaches this step, never a secret value.
+      - name: Check secrets and variables
+        env:
+          HAS_GARMIN_BUILD_USERNAME: ${{ secrets.GARMIN_BUILD_USERNAME != '' }}
+          HAS_GARMIN_BUILD_PASSWORD: ${{ secrets.GARMIN_BUILD_PASSWORD != '' }}
+          HAS_CIQ_DEVELOPER_KEY_B64: ${{ secrets.CIQ_DEVELOPER_KEY_B64 != '' }}
+        run: |
+          for name in GARMIN_BUILD_USERNAME GARMIN_BUILD_PASSWORD CIQ_DEVELOPER_KEY_B64; do
+            has="HAS_$name"
+            if [ "${!has}" != "true" ]; then
+              echo "::error::Missing secret $name"
+              exit 1
+            fi
+          done
+          if [ -z "$CIQ_AGREEMENT_HASH" ]; then
+            echo "::error::Missing CIQ_AGREEMENT_HASH — run the agreement job, read the agreement, then set it"
+            exit 1
+          fi
+          if ! printf '%s' "$PROJECT" | grep -Eq '^[A-Za-z0-9_-]+$'; then
+            echo "::error::Invalid project name: $PROJECT"
+            exit 1
+          fi
+
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+          cache: false
+
+      # Pinned tag via the Go module proxy; sum.golang.org makes it tamper-evident.
+      - name: Install connect-iq-sdk-manager CLI
+        run: |
+          set -euo pipefail
+          go install "github.com/lindell/connect-iq-sdk-manager-cli@${CIQ_CLI_VERSION}"
+          BIN="$(go env GOPATH)/bin"
+          ls -l "$BIN"
+          CIQ=""
+          for name in connect-iq-sdk-manager-cli connect-iq-sdk-manager; do
+            if [ -x "$BIN/$name" ]; then CIQ="$BIN/$name"; break; fi
+          done
+          if [ -z "$CIQ" ]; then
+            echo "::error::connect-iq-sdk-manager binary not found in $BIN"
+            exit 1
+          fi
+          echo "$BIN" >> "$GITHUB_PATH"
+          echo "CIQ=$CIQ" >> "$GITHUB_ENV"
+          echo "Installed: $CIQ"
+
+      # Flag confirmed by `agreement accept --help` in run 48563350099 (-H, --agreement-hash).
+      - name: Accept SDK agreement
+        env:
+          CIQ_ACCEPT_FLAG: --agreement-hash
+        run: |
+          set -euo pipefail
+          "$CIQ" agreement accept "${CIQ_ACCEPT_FLAG}=${CIQ_AGREEMENT_HASH}"
+
+      # The only step that sees the Garmin build credentials.
+      - name: Garmin login
+        env:
+          GARMIN_USERNAME: ${{ secrets.GARMIN_BUILD_USERNAME }}
+          GARMIN_PASSWORD: ${{ secrets.GARMIN_BUILD_PASSWORD }}
+        run: |
+          set -euo pipefail
+          "$CIQ" login
+
+      - name: Download SDK
+        run: |
+          set -euo pipefail
+          "$CIQ" sdk set "$CIQ_SDK_VERSION"
+          SDK_BIN="$("$CIQ" sdk current-path --bin)"
+          echo "SDK bin: $SDK_BIN"
+          echo "$SDK_BIN" >> "$GITHUB_PATH"
+
+      - name: Download device files
+        run: |
+          set -euo pipefail
+          "$CIQ" device download --manifest="watchface/$PROJECT/manifest.xml"
+
+      - name: Write developer key
+        env:
+          CIQ_DEVELOPER_KEY_B64: ${{ secrets.CIQ_DEVELOPER_KEY_B64 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          printf '%s' "$CIQ_DEVELOPER_KEY_B64" | base64 -d > "$RUNNER_TEMP/developer_key.der"
+          if ! openssl pkey -inform DER -in "$RUNNER_TEMP/developer_key.der" -noout 2>/dev/null; then
+            echo "::error::CIQ_DEVELOPER_KEY_B64 does not decode to a DER private key"
+            exit 1
+          fi
+
+      - name: Compile .iq
+        run: |
+          set -euo pipefail
+          monkeyc -f "watchface/$PROJECT/monkey.jungle" -e -w -y "$RUNNER_TEMP/developer_key.der" -o "fr165-$PROJECT.iq"
+          ls -l "fr165-$PROJECT.iq"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fr165-${{ env.PROJECT }}-iq
+          path: fr165-${{ env.PROJECT }}.iq
+          retention-days: 7
+          if-no-files-found: error
+
+      - name: Remove developer key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/developer_key.der"

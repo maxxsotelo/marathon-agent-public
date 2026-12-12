@@ -1,0 +1,106 @@
+name: Relay deploy
+
+on:
+  push:
+    paths:
+      - "relay/**"
+      - ".github/workflows/relay_deploy.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check secrets
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          FACE_KEY: ${{ secrets.FACE_KEY }}
+        run: |
+          for name in CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID FACE_KEY; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Missing secret $name"
+              exit 1
+            fi
+          done
+
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Test
+        working-directory: relay
+        run: npm test
+
+      - name: Provision KV namespace
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          id=$(relay/scripts/kv_namespace_id.sh --create)
+          {
+            echo ""
+            echo "[[kv_namespaces]]"
+            echo 'binding = "FEED"'
+            echo "id = \"$id\""
+          } >> relay/wrangler.toml
+          echo "KV namespace fr165-relay-FEED bound as FEED"
+
+      - name: Deploy
+        id: deploy
+        uses: cloudflare/wrangler-action@v3
+        with:
+          workingDirectory: relay
+          wranglerVersion: "3.90.0"
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          secrets: FACE_KEY
+        env:
+          FACE_KEY: ${{ secrets.FACE_KEY }}
+
+      - name: Smoke test
+        env:
+          FACE_KEY: ${{ secrets.FACE_KEY }}
+          URL: ${{ steps.deploy.outputs.deployment-url }}
+        run: |
+          set -euo pipefail
+          if [ -z "$URL" ]; then
+            echo "::error::wrangler-action returned no deployment-url"
+            exit 1
+          fi
+          URL="${URL%/}"
+          echo "Worker URL: $URL"
+
+          status=000
+          for attempt in 1 2 3 4 5 6; do
+            feed=$(curl -sS --max-time 10 -D - -o /dev/null -H "X-Face-Key: $FACE_KEY" "$URL/feed")
+            status=$(echo "$feed" | head -n 1 | awk '{print $2}')
+            echo "attempt $attempt: GET /feed with key -> $status"
+            [ "$status" != "401" ] && break
+            sleep 5
+          done
+          case "$status" in
+            200|503) ;;
+            *) echo "::error::/feed with key returned $status (want 200 or 503)"; exit 1 ;;
+          esac
+          echo "$feed" | grep -qi "^content-type:.*application/json" || { echo "::error::/feed not application/json"; exit 1; }
+          echo "/feed OK ($status, application/json)"
+
+          nokey=$(curl -sS --max-time 10 -o /dev/null -w '%{http_code}' "$URL/feed")
+          echo "GET /feed without key -> $nokey"
+          [ "$nokey" = "401" ] || { echo "::error::/feed without key not 401"; exit 1; }
+          echo "/feed without key OK (401)"
+
+          post=$(curl -sS --max-time 10 -o /dev/null -w '%{http_code}' -X POST -H "X-Face-Key: $FACE_KEY" "$URL/feed")
+          echo "POST /feed with key -> $post"
+          [ "$post" = "405" ] || { echo "::error::POST /feed not 405"; exit 1; }
+          echo "POST /feed OK (405)"
+
+          echo "Worker URL: $URL" >> "$GITHUB_STEP_SUMMARY"

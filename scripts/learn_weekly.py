@@ -2,12 +2,15 @@
 
     python scripts/learn_weekly.py [--today YYYY-MM-DD] [--ledger DIR] [--dry-run]
 
-Reads the training ledger (data/ledger/, scripts/ledger.py) and refits three small models on his own data:
+Reads the training ledger (data/ledger/, scripts/ledger.py) and refits four small models on his own data:
   1. Efficiency (T21): what heat and hills cost him, and his heat- and hill-corrected fitness trend
      -> data/models/efficiency.json (the run card shows "x % vs expected for these conditions").
   2. Pace (T12b): the pace he runs at each HR zone now -> data/pace_bands.json (the workout generator adds it
      as a secondary target; HR stays primary, KB Rule 9; each end moves at most 5 s/km a week).
   3. Habits (T19): where planned runs get skipped, extended or added -> advice for Sunday planning.
+  4. Fitness trend (scripts/trend_model.py): a changing-trend (Kalman) model of corrected efficiency, with 95 % ranges
+     on fitness and on the improvement rate -> data/models/fitness_trend.json; scores due training experiments
+     (scripts/trend_experiment.py).
 Writes reports/models/YYYY-MM-DD.md in plain language (what each model learned, from how much data, how sure),
 prints it, and ends with a [MODELS] summary the morning check shows.
 
@@ -30,6 +33,8 @@ for _p in (HERE, ROOT):
         sys.path.insert(0, _p)
 
 import efficiency_model as em  # noqa: E402
+import trend_model as tm  # noqa: E402
+import trend_experiment as te  # noqa: E402
 import habit_model as hm  # noqa: E402
 import pace_model as pm  # noqa: E402
 from core_common import today_pht  # noqa: E402
@@ -147,6 +152,28 @@ def habit_section(plan_rows: list[dict]):
     return lines, ["Habits: " + (advice[0] if advice else "no pattern to plan around yet.")]
 
 
+def trend_section(runs: list[dict], today: date):
+    usable = [r for r in runs if r["heat_index_c"] is not None and r["climb_per_km"] is not None]
+    model = tm.fit(usable, today=today)
+    lines = ["## 4. Fitness trend (changing-trend model)", ""]
+    if model is None:
+        lines += [f"- Waiting for data: {len(usable)} steady outdoor runs with temperature and elevation; the model "
+                  f"needs {tm.MIN_RUNS}.", ""]
+        return lines, None, [f"Fitness trend: waiting for data ({len(usable)} of {tm.MIN_RUNS} runs)."]
+    lines += [f"- {t}" for t in tm.describe(model)]
+    eff = em.fit(usable, today=today, half_life_days=EFF_HALF_LIFE)
+    trend = eff["coef"].get("weeks") if eff else None
+    word = tm.verdict(model["now"]["rate"], model["now"]["rate_sd"])
+    if trend is not None and em.clear(eff, "weeks") and (word == "declining") == (trend > 0):
+        lines.append("- The straight-line efficiency model (section 1) and this trend model disagree on the direction "
+                     "of fitness: trust neither until next week.")
+    lines.append("")
+    now = model["now"]
+    summary = (f"Fitness trend: {tm._mmss(tm.pace_s(now['level']))}/km at 150 bpm, "
+               f"{tm.rate_s_per_month(now['rate'], now['level']):+.1f} s/km per month ({word}).")
+    return lines, model, [summary]
+
+
 def build(ledger_dir: str, today: date, old_bands: dict):
     acts = read_rows(os.path.join(ledger_dir, "activities.csv"))
     plan = read_rows(os.path.join(ledger_dir, "plan.csv"))
@@ -154,12 +181,13 @@ def build(ledger_dir: str, today: date, old_bands: dict):
     e_lines, e_model, e_sum = efficiency_section(runs, today)
     p_lines, bands, p_sum = pace_section(runs, today, old_bands)
     h_lines, h_sum = habit_section(plan)
+    t_lines, t_model, t_sum = trend_section(runs, today)
     head = [f"# What the models learned: week ending {today:%a %b %d, %Y}", "",
             f"From the training ledger: {len(acts)} activities, {len(runs)} steady outdoor runs, {len(plan)} planned days. "
             "Retrained every Sunday (scripts/learn_weekly.py). Models describe and suggest; they never change a gate, "
             "a limit or a plan.", ""]
-    report = "\n".join(head + e_lines + p_lines + h_lines)
-    return report, e_model, bands, e_sum + p_sum + h_sum
+    report = "\n".join(head + e_lines + p_lines + h_lines + t_lines)
+    return report, e_model, bands, e_sum + p_sum + h_sum + t_sum, t_model
 
 
 def main(argv=None) -> int:
@@ -171,7 +199,7 @@ def main(argv=None) -> int:
     ap.add_argument("--dry-run", action="store_true", help="print only; write nothing")
     args = ap.parse_args(argv)
     today = date.fromisoformat(args.today) if args.today else today_pht()
-    report, e_model, bands, summary = build(args.ledger, today, pm.read_bands())
+    report, e_model, bands, summary, t_model = build(args.ledger, today, pm.read_bands())
     path = os.path.join(REPORTS, f"{today.isoformat()}.md")
     if not args.dry_run:
         os.makedirs(REPORTS, exist_ok=True)
@@ -179,6 +207,10 @@ def main(argv=None) -> int:
             fh.write(report + "\n")
         if e_model:
             em.save(e_model, generated=today)
+        if t_model:
+            tm.save(t_model, tm.MODEL_FILE)
+            for exp in te.score_due(t_model, today, te.EXP_DIR):
+                summary.append(f"Experiment {exp['name']} ({exp['rule']}): {exp['result']['result']}.")
         if bands:
             os.makedirs(os.path.dirname(pm.PACE_BANDS_FILE), exist_ok=True)
             with open(pm.PACE_BANDS_FILE, "w", encoding="utf-8") as fh:

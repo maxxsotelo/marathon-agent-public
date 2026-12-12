@@ -22,6 +22,8 @@ import efficiency_model as em  # noqa: E402
 import habit_model as hm  # noqa: E402
 import learn_weekly as lw  # noqa: E402
 import pace_model as pm  # noqa: E402
+import trend_experiment as te  # noqa: E402
+import trend_model as tm  # noqa: E402
 from ledger import ACTIVITY_COLUMNS, PLAN_COLUMNS  # noqa: E402
 from model_utils import clear, predict, steady_runs, wls  # noqa: E402
 
@@ -145,6 +147,23 @@ class Habits(unittest.TestCase):
         self.assertIsNone(hm.skip_probability(never, "Thu", "easy", 6.0))                 # no skips to learn from
 
 
+class Trend(unittest.TestCase):
+    def test_section_and_summary(self):
+        lines, model, summary = lw.trend_section(steady_runs(ledger_runs()), TODAY)
+        text = "\n".join(lines)
+        self.assertIn("Fitness trend", text)
+        self.assertIn("at 150 bpm", text)
+        self.assertIn("s/km per month", text)
+        self.assertTrue(any(v in text for v in ("improving", "declining", "flat or unclear")))
+        self.assertIsNotNone(model)
+        self.assertTrue(summary[0].startswith("Fitness trend:"))
+
+    def test_waiting_for_data(self):
+        lines, model, summary = lw.trend_section(steady_runs(ledger_runs())[:5], TODAY)
+        self.assertIsNone(model)
+        self.assertIn("Waiting for data", "\n".join(lines))
+
+
 class Weekly(unittest.TestCase):
     def test_writes_report_bands_and_model_and_caps_the_move(self):
         with tempfile.TemporaryDirectory() as d:
@@ -154,11 +173,18 @@ class Weekly(unittest.TestCase):
             write_csv(ledger / "plan.csv", PLAN_COLUMNS, Habits().rows())
             bands_file = out / "pace_bands.json"
             out.mkdir()
+            exp_dir = out / "experiments"
+            exp_dir.mkdir()
+            (exp_dir / "due.json").write_text(json.dumps({"name": "due", "start": (TODAY - timedelta(weeks=12)).isoformat(),
+                                                           "end": (TODAY - timedelta(days=1)).isoformat(),
+                                                           "rule": "rate <= -5", "note": ""}))
             bands_file.write_text(json.dumps({"generated": (TODAY - timedelta(days=7)).isoformat(),
                                               "bands": {"easy": {"fast_s_per_km": 200, "slow_s_per_km": 220}}}))
             with mock.patch.object(lw, "REPORTS", str(out / "reports")), \
                     mock.patch.object(pm, "PACE_BANDS_FILE", str(bands_file)), \
                     mock.patch.object(em, "MODEL_FILE", str(out / "efficiency.json")), \
+                    mock.patch.object(tm, "MODEL_FILE", str(out / "fitness_trend.json")), \
+                    mock.patch.object(te, "EXP_DIR", str(exp_dir)), \
                     mock.patch("sys.stdout", new_callable=io.StringIO):
                 lw.main(["--today", TODAY.isoformat(), "--ledger", str(ledger)])
             report = (out / "reports" / f"{TODAY}.md").read_text()
@@ -169,10 +195,12 @@ class Weekly(unittest.TestCase):
             self.assertTrue(bands["bands"]["easy"]["capped"])
             self.assertNotIn("threshold", bands["bands"])
             self.assertTrue((out / "efficiency.json").exists())
+            self.assertIn("result", json.loads((exp_dir / "due.json").read_text()))   # scored in the temp folder only
+            self.assertTrue((out / "fitness_trend.json").exists())
 
     def test_empty_ledger_waits_and_writes_no_bands(self):
         with tempfile.TemporaryDirectory() as d:
-            report, model, bands, summary = lw.build(d, TODAY, {})
+            report, model, bands, summary, trend = lw.build(d, TODAY, {})
             self.assertIsNone(model)
             self.assertIsNone(bands)
             self.assertIn("Waiting for data", report)

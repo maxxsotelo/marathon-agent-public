@@ -1,0 +1,99 @@
+# Publishes the FR165 watch feed (scripts/watch_feed.py) to Cloudflare KV, where the relay Worker serves it.
+name: Watch feed
+
+on:
+  workflow_run:
+    workflows: ["Morning check"]
+    types: [completed]        # any conclusion: a failed check still publishes, with pending verdicts
+  push:
+    branches: [main]
+    paths:
+      - brain_current_week_plan.py
+      - "data/ledger/**"
+      - "reports/morning/**"
+      - scripts/watch_feed.py
+      - .github/workflows/watch_feed.yml
+  schedule:
+    - cron: "7 13 * * *"      # 21:07 PHT refresh
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: watch-feed
+  cancel-in-progress: true
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check the secrets are set
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          FACE_KEY: ${{ secrets.FACE_KEY }}
+        run: |
+          missing=0
+          for name in CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID FACE_KEY; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Missing secret $name"
+              missing=1
+            fi
+          done
+          exit $missing
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_run' && 'main' || '' }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build the feed
+        run: python scripts/watch_feed.py --out feed.json
+      - name: Look up the KV namespace
+        id: ns
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          id=$(relay/scripts/kv_namespace_id.sh)
+          [ -n "$id" ] || { echo "::error::KV namespace lookup failed"; exit 1; }
+          echo "id=$id" >> "$GITHUB_OUTPUT"
+      - name: Publish to Cloudflare KV
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          resp=$(curl -sS --max-time 15 -X PUT \
+            "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/storage/kv/namespaces/${{ steps.ns.outputs.id }}/values/feed" \
+            -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+            --data-binary @feed.json)
+          if [ "$(echo "$resp" | jq -r '.success')" != "true" ]; then
+            echo "::error::KV write failed: $(echo "$resp" | jq -c '.errors')"
+            exit 1
+          fi
+      - name: Verify the live feed and summarise
+        env:
+          FACE_KEY: ${{ secrets.FACE_KEY }}
+        run: |
+          want=$(jq -r '.gen' feed.json)
+          size=$(wc -c < feed.json)
+          ok=0
+          for i in 1 2 3 4 5 6 7 8 9 10; do
+            got=$(curl -sS --max-time 15 -H "X-Face-Key: $FACE_KEY" https://<your-relay>.workers.dev/feed | jq -r '.gen // empty' || true)
+            if [ "$got" = "$want" ]; then ok=1; break; fi
+            echo "waiting for KV (attempt $i): live gen='$got' want='$want'"
+            sleep 10
+          done
+          {
+            echo "### Watch feed"
+            echo "- gen: \`$want\`"
+            echo "- size: $size bytes (limit 2048)"
+            echo "- live feed matches: $([ $ok = 1 ] && echo yes || echo NO)"
+            echo "- today's sessions:"
+            jq -r '(.today.sessions // [])[] | "  - \(.label): \(.verdict)"' feed.json
+            jq -r 'if (.today.sessions // []) | length == 0 then "  - none (\(.today.type // "n/a"))" else empty end' feed.json
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ $ok != 1 ]; then echo "::error::Live feed did not show gen $want within 90 s"; exit 1; fi
+          echo "live gen matches: $want ($size bytes)"
