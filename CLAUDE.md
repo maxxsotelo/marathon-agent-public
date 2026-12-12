@@ -207,6 +207,11 @@ The build learns from the athlete's own data with small, explainable models (num
   heat-corrected fitness trend; `data/models/efficiency.json`, shown on the run card as "x % vs expected for these
   conditions"), **pace bands** (`data/pace_bands.json`: secondary to HR, at most 5 s/km a week, only for zones his recent
   runs reach; older than 14 days = HR only) and **habits** (planning advice). Report: `reports/models/<date>.md`.
+- **Fitness trend** (`scripts/trend_model.py`, Sundays in the same retrain): a changing-trend (Kalman) model of corrected
+  efficiency: fitness now and the improvement rate, each with a 95 % range, verdict from the range only; it re-scores itself
+  against a straight line each week. **Training experiments** (`scripts/trend_experiment.py`): the coach proposes, the athlete agrees,
+  then `--register` before the block starts (never headless); the retrain scores finished blocks; `--power --weeks N` says
+  how long a block must be to show a change.
 - Read the latest model report when planning the week. Models describe and suggest: they never change a gate, a hard
   limit or the athlete's rules, and never fit the plan to a habit the deep review flagged (overruns, extra runs): the plan stays
   the ceiling (P41).

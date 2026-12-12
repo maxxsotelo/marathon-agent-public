@@ -88,12 +88,17 @@ If Garmin data is missing, hard sessions are blocked and easy ones still clear: 
   takes over when the daily agent can't finish a task. Both read the same `CLAUDE.md` and pass
   the same coded gate, so neither can talk its way past a limit.
 - **It learns, carefully.** A training ledger (`scripts/ledger.py`: every activity with my
-  post-run effort rating, daily vitals, plan against what I actually did) feeds three models
+  post-run effort rating, daily vitals, plan against what I actually did) feeds four models
   retrained every Sunday (`scripts/learn_weekly.py`):
   - efficiency: what heat and hills cost me;
   - pace: heart rate to pace, recent runs weighted most, moving at most 5 s/km a week, and only
     for zones I have actually run;
-  - habits: where planned sessions slip.
+  - habits: where planned sessions slip;
+  - fitness trend (`scripts/trend_model.py`): a Kalman changing-trend model of heat- and
+    hill-corrected efficiency, giving fitness now and the improvement rate with 95 % ranges. It
+    predicts each new run before seeing it and re-scores itself against a straight line every week.
+    Training experiments (`scripts/trend_experiment.py`) are registered before a block starts and
+    scored by it afterwards.
 
   They are plain numpy weighted least squares and logistic regression, and every effect comes
   with a standard error, so a model says "not clear yet" instead of guessing. Models suggest;
@@ -157,7 +162,7 @@ memory, all versioned in git.
 | Sensors | `sensor_fetch_garmin.py`, `sensor_pre_schedule_check.py` (the gate), `sensor_nutrition_audit.py` |
 | Engines | `core_common.py`, `core_physiological_engine.py`, `core_progress_tracker.py`, `core_plan_checks.py`, `core_strength_progression.py`, `core_run_analysis.py`, `core_block_auditor.py` |
 | Actuators | `actuator_workout_generator.py` (runs, bike), `actuator_session_uploader.py` (lifting, cardio, treadmill) |
-| Learning | `scripts/ledger.py` (training ledger), `scripts/learn_weekly.py` (Sunday retrain), `scripts/efficiency_model.py`, `scripts/pace_model.py`, `scripts/habit_model.py`, `scripts/model_utils.py` |
+| Learning | `scripts/ledger.py` (training ledger), `scripts/learn_weekly.py` (Sunday retrain), `scripts/efficiency_model.py`, `scripts/pace_model.py`, `scripts/habit_model.py`, `scripts/trend_model.py`, `scripts/trend_experiment.py`, `scripts/model_utils.py` |
 | Reviews | `scripts/telemetry_review.py` (the rerunnable telemetry packet), `scripts/review_calendar.py` and `scripts/review_packet.py` (block reviews), `core_run_card.py` (the after-run card) |
 | Morning check | `ci_morning_check.py`, `core_scorecard.py`, `.github/workflows/morning_check.yml` |
 | Audits | `scripts/durability.py`, `scripts/hr_zone_audit.py`, `scripts/stride_audit.py` |
@@ -178,7 +183,8 @@ memory, all versioned in git.
    ledger and three personal models retrain every Sunday.
 5. **Out of the chat window (December 2026):** the coach's plan reaches my watch through a
    Cloudflare relay, the morning check emails me, audits test my own assumptions, and monthly
-   block reviews pit two models against each other before I decide.
+   block reviews pit two models against each other before I decide. A time-series
+   model now tracks fitness run by run, and training blocks are pre-registered experiments.
 
 ## Running it
 
