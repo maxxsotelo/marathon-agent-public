@@ -61,6 +61,17 @@ METRICS = {
     "rhr":         ("Resting HR", 1.0, -1, "abs"),
     "cadence":     ("Outdoor cadence", 1.0, +1, "abs"),
 }
+# Floor metrics: a low resting HR that stays flat is good news, not a plateau. Flag it only when it rises.
+STABLE_IS_FINE = {"rhr"}
+
+
+def verdict_for(key, delta, thr, sign):
+    """plateau / improving / declining, or "stable" for a floor metric that did not move."""
+    if abs(delta) < thr:
+        return "stable" if key in STABLE_IS_FINE else "plateau"
+    return "improving" if delta * sign > 0 else "declining"
+
+
 PLAYBOOK = {
     "weekly_km": "Volume ceiling: +5-10% per week held 2-3 weeks, recovery week every 3rd-4th (P5, P6).",
     "long_run": "Durability: extend the long run within the 10% single-run cap; fast-finish/MP segments (Rule 5, P8).",
@@ -462,10 +473,9 @@ def main():
             return
         a, b = statistics.mean(a_vals), statistics.mean(b_vals)
         delta = (b - a) / a if kind == "rel" and a else b - a
-        if abs(delta) < thr:
-            verdict = "plateau"
-        else:
-            verdict = "improving" if delta * sign > 0 else "declining"
+        verdict = verdict_for(key, delta, thr, sign)
+        if key in STABLE_IS_FINE and verdict == "declining":
+            flagged.append(key)                      # e.g. resting HR up 1+ bpm on the 6 weeks before
         st = state.get(key, {})
         if verdict == "plateau":
             since = st.get("plateau_since") or today.isoformat()
@@ -506,7 +516,7 @@ def main():
               0.025, +1, "rel", lambda v: f"{v:.0f} kg")
 
     if flagged:
-        L.append("\n**Flagged plateaus and the breakthrough to discuss with the athlete:**\n")
+        L.append("\n**Flagged (plateaus held 4+ weeks, or a rising resting HR) and what to discuss with the athlete:**\n")
         for key in flagged:
             L.append(f"- {METRICS[key][0] if key in METRICS else key}: "
                      f"{PLAYBOOK.get(key, PLAYBOOK['strength'] if key.startswith('lift_') else '')}")

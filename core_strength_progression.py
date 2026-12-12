@@ -212,6 +212,8 @@ def main():
     ap.add_argument("--exercise", help="only exercises whose name contains this text")
     ap.add_argument("--all", action="store_true",
                     help=f"include exercises not done in the last {RECENT_DAYS} days and unnamed watch sets")
+    ap.add_argument("--history", action="store_true",
+                    help="print every logged session date and all sets for each matched exercise")
     args = ap.parse_args()
 
     today = datetime.now(PHT).date()
@@ -238,14 +240,14 @@ def main():
         last_str = ", ".join(f"{w:g}x{r}" if w else f"BWx{r}" for w, r in work)
         target, _ = next_target(sessions, today)
         lo, hi = rep_range(last["category"], name)
-        rows.append((m, name, len(sessions), best, e1rm, last["date"], last_str, f"{lo}-{hi}", target))
+        rows.append((m, name, len(sessions), best, e1rm, last["date"], last_str, f"{lo}-{hi}", target, sessions))
 
     rows.sort(key=lambda r: (r[0], -r[4], r[1]))
     print(f"=== STRENGTH PROGRESSION ({today}, last {args.days} days"
           f"{', ' + args.day if args.day else ''}) ===")
     print("Targets are proposals only: fit them around the run plan (Rule 10, HRV gate, 72 h leg rule).\n")
     current = None
-    for m, name, n, best, e1rm, date, last_str, rng, target in rows:
+    for m, name, n, best, e1rm, date, last_str, rng, target, sessions in rows:
         if m != current:
             print(f"--- {m.upper()} ---")
             current = m
@@ -254,6 +256,10 @@ def main():
         print(f"{name.replace('_', ' ').title()}  [{n} sessions, best {best_str}, {e1rm_str}, range {rng}]")
         print(f"    last {date}: {last_str}")
         print(f"    next: {target}")
+        if args.history:
+            for s in sessions:
+                s_str = ", ".join(f"{w:g}x{r}" if w else f"BWx{r}" for w, r in s["sets"])
+                print(f"      {s['date']}: {s_str}")
 
     counts = weekly_hard_sets(history, today)
     print("\n=== HARD SETS PER MUSCLE, LAST 7 DAYS (Rule 10 target 8-12) ===")

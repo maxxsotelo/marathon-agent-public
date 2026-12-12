@@ -10,7 +10,7 @@ every command you run must finish on its own.
 
 ## Two agents (Antigravity + Claude)
 - **Antigravity** is the daily and headless marathon agent: daily morning briefing, day-to-day coaching, Garmin scheduling, and nutrition/activity logging. Where this rulebook says "Claude", read "the coach" (Antigravity).
-- **Claude** is reserved for the athlete's day job and is out of the daily loop. It is also the fail-safe: if Antigravity cannot finish a task, the athlete starts a Claude session and Claude follows `docs/CLAUDE_FAILSAFE.md` (runs the task through the Cloud agent workflow; Claude never holds Garmin or MFP credentials). Claude is called only on the athlete's explicit request (monthly or quarterly review, plateau diagnosis, or building bigger systems).
+- **Claude** is reserved for the athlete's day job and is out of the daily loop. It is also the fail-safe: if Antigravity cannot finish a task, the athlete starts a Claude session and Claude follows `docs/CLAUDE_FAILSAFE.md` (runs the task through the Cloud agent workflow; Claude never holds Garmin or MFP credentials). Claude is called only on the athlete's explicit request (plateau diagnosis, building bigger systems), and by one scheduled task the athlete set up: its part of the monthly and quarterly block reviews (`docs/REVIEW_PROTOCOL.md`).
 
 ## Read first (every session)
 | File | What it is |
@@ -170,7 +170,8 @@ They are re-checked on the morning of the session (daily routine). Plan the week
 `.github/workflows/morning_check.yml` runs `ci_morning_check.py` every day: readiness, the gate for
 today's planned sessions, yesterday's activities and run analysis, nutrition, token age. It posts
 the report as a GitHub issue (label `morning-check`) and commits it to `reports/morning/`. It only
-reports; it never changes the Garmin calendar. Read the latest report before advising the athlete. It also adds yesterday to
+reports; it never changes the Garmin calendar. The report opens with an **At a glance** block, and the run emails it to the athlete's Gmail
+(the athlete asked, Dec 11, 2026) so Claude Duet can brief him from it; this is the one standing email. Read the latest report before advising the athlete. It also adds yesterday to
 the training ledger and, on Sundays, retrains the personal models (see "Learning loop" below).
 
 ## Daily morning routine (headless, 7:00 am PHT): downgrade only
@@ -179,8 +180,10 @@ the training ledger and, on Sundays, retrains the personal models (see "Learning
 2. Re-run the gate for today's planned session(s) (week plan + Garmin calendar).
 3. **If the gate BLOCKS a hard session, you may downgrade it:** remove it from the Garmin
    calendar and schedule the easy alternative (easy run of similar duration, or easy cardio),
-   and say why. You may only make the day easier. **Never** add sessions, add intensity,
-   act on a CONSULT (report it for the athlete) or use `--consult-approved`.
+   and say why. When you downgrade, set `"verdict": "downgraded"` on that gate entry in
+   `brain_current_week_plan.py`, keeping its label (the watch face shows it). You may only make
+   the day easier. **Never** add sessions, add intensity, act on a CONSULT (report it for the athlete)
+   or use `--consult-approved`.
 4. Sundays: `core_progress_tracker.py` and `core_plan_checks.py`; commit the history file. If the tracker prints
    `[DATA GAP]`, report it (it keeps the last known values; never fill a gap by hand). Ask the athlete the weekly check-in
    (`scripts/checkin.py`).
@@ -189,6 +192,11 @@ the training ledger and, on Sundays, retrains the personal models (see "Learning
 6. Notify the athlete (short, phone-readable): HRV verdict, today's session cleared/downgraded/
    consult, yesterday's run in 3 lines, any energy-availability flag, token reminder if due.
 7. Update `brain_session_notes.md` and `brain_current_week_plan.py`; commit and push.
+8. **Block review** (`docs/REVIEW_PROTOCOL.md`, by training month): `python scripts/review_calendar.py`. When it lists an
+   Antigravity step, do it today: write `reviews/<id>/antigravity.md` from the packet with the protocol's template (never
+   open `claude.md` first), or, once both analyses exist, `critique_by_antigravity.md`. Commit and push, and tell the athlete in
+   the notification. When it says the decision is the athlete's, remind him in one line; when `decision.md` lands, turn it into
+   the week plans.
 
 
 ## Learning loop (personal models)
@@ -263,7 +271,7 @@ trial or a race every 4-6 weeks); long runs stay surge-and-float with HR-capped 
 The athlete two numbers (enjoyment and life stress, 1-10) and record them with `python scripts/checkin.py --enjoyment N --stress N`;
 enjoyment under 5 two weeks running means less structure and km, before any new programming.
 
-**Monthly (block planning):** the review in `brain_long_term_roadmap.md`.
+**Monthly (block planning):** the block review runs itself by training month (`docs/REVIEW_PROTOCOL.md`, `python scripts/review_calendar.py`); then the review in `brain_long_term_roadmap.md`.
 
 **Other tools:** `sensor_nutrition_audit.py [DAYS]` (kcal eaten vs burned, energy availability;
 macros by hand in `brain_nutrition_log.md`, Rule 12), `core_block_auditor.py` (3-week block
@@ -272,6 +280,7 @@ audit), `core_strength_progression.py` (best sets, e1RM, next targets, weekly ha
 `core_shoe_rotation.py --run <easy|recovery|long|quality> [--minutes N] [--km N] [--mp] [--treadmill] --at LOCATION`
 (the athlete's shoe rules, `brain_shoes.json`; no mileage, the athlete tracks it on Strava). Name the shoe in every scheduled run.
 `python core_physiological_engine.py` runs the Kiat Engine self-test (no Garmin login).
+`python scripts/watch_feed.py` builds the watch-face feed from repo files (no Garmin login); `.github/workflows/watch_feed.yml` publishes it after the morning check, on plan or ledger pushes and at 21:07 PHT (spec: `docs/superpowers/specs/2026-12-10-fr165-watch-face-design.md`).
 **Yearbook** (`reports/yearbook/README.md`): `python scripts/detect_breakthrough.py [--week-plan PATH]` checks the
 Breakthrough Week triggers from repo files (QUALIFIES / CANDIDATE / NORMAL WEEK; it also runs in the Sunday morning check);
 `python scripts/build_achievement_pdf.py --mode breakthrough|monthly ...` builds the PDF. The PDF states only what the data or

@@ -111,14 +111,20 @@ is noted so it's a known choice, not drift.
   `speed_and_endurance_development.md` §6. Drives `core_progress_tracker.py`.
 - **P34. Pace targets follow his recent heart-rate–speed relationship, not a fixed season.** Speed at a given HR is a valid adaptation marker; recompute weekly from a recency-weighted window (half-life ~3 weeks), corrected for heat and hills, and keep session RPE (Garmin perceived effort × minutes) beside TRIMP as a second load signal. B. (RESEARCH_LOG 2026-11-21)
 - **P35. Doubles add easy volume; they do not replace the long run.** AM/PM runs count as two easy runs. A same-day split within 90 minutes keeps most of the long-run stimulus and counts as one run. C (coaching consensus; RESEARCH_LOG 2026-11-21)
-- **P36. Surge-and-float is the athlete's default long-run format (the athlete, Nov 21: it is what gets the long run done).** Floats clear
-  lactate best at easy-steady effort; intervals are rated more enjoyable than steady running for many people and variety
-  helps adherence (B); no study shows the format is better or worse than a steady long run for the marathon (C), and the
-  long run that gets done beats the one that gets skipped. On Nov 21 the floats got ~12 s/km faster (grade-adjusted) at
-  the same HR late in the run: a durability sign. Use: counts as a quality session (P15); surges ~7/10, floats HR <= 165,
-  fewer surges on low-HRV/symptom days and in recovery weeks (P6). As long runs grow past ~20 km, keep the surges in the
-  first two thirds and run the last 3-5 km continuous (marathon rehearsal). The athlete's Rule 5 (fast-finish long run every
-  2-3 weeks) runs inside the format: surges early, the last 3-5 km at marathon effort. RESEARCH_LOG 2026-11-21.
+- **P36. Long-run variety menu (upgraded Nov 28, 2026 — 6-Archetype Rotation).** Surge-and-float proved that structured
+  variation gets the athlete's long run done (Nov 21), but repeating any single format weekly triggers hedonic adaptation and
+  novelty decay (RESEARCH_LOG 2026-11-28). Rotate across **6 marathon-specific aerobic archetypes** — never
+  repeat the same archetype in back-to-back build weeks, and space his favorite rep-based "Levels / Escalator" format
+  **3–4 weeks apart** so its excitement stays fresh:
+  1. **Cut-Down KM ("Speed Escalator")** — easy start, shave ~5 s/km every 2–3 km, capped aerobic (Z2/MP).
+  2. **Canova Alternations ("Waves")** — longer smooth oscillations (`1–2 km` steady-brisk / `1 km` float).
+  3. **Exploration / Beat-Your-Outbound-Time** — novel route (<place>, Riverbanks, MOA, point-to-point); negative-split the return half.
+  4. **3-Block Levels / Double Pyramid ("Boss Fight")** — short surges (`30s–2m`) + floats, HR <= 165 on floats (once every 3–4 weeks).
+  5. **Fast-Finish + Sensory Split (Rule 5)** — podcast/story first 70–75% easy, then unlock high-BPM music ONLY for the final 3–5 km steady-strong.
+  6. **Same-Day Split / Brick Hybrid (P35, <=90 min gap)** — two distinct chunks (e.g. outdoor 10K + brief fuel stop + 6–8K fresh loop or fast-video treadmill finish).
+  *Execution:* Every Thursday/Friday, offer the athlete a **2-option pick** from unused archetypes (autonomy + perceived variety).
+  Counts as a quality session when surges/MP work is included (P15); fewer surges on low-HRV/symptom days and recovery weeks (P6).
+  RESEARCH_LOG 2026-11-21, 2026-11-28.
 - **P37. Sleep is the cheapest recovery lever: 7+ h, and protect the night before key sessions.** Sleep extension is the
   best-supported recovery intervention; chronic short sleep is linked to injury (observational). Evening runs are fine;
   avoid only vigorous work ending within ~1 h of bed. B. Drives the morning check's 7-night sleep line. RESEARCH_LOG 2026-11-22.
@@ -136,10 +142,11 @@ is noted so it's a known choice, not drift.
   with two numbers (enjoyment, life stress), never daily. B/C (behaviour-change research + his own logs).
 - **P42. Boredom limits volume: make easy kilometres interesting, not faster.** Running faster saves little time
   (28 s/km over 17 km is about 8 minutes) and turns easy or long runs into quality sessions; fitness is what shortens a
-  run at the same effort (P32). Easy runs by time (long runs stay in km, P8); stories on easy runs and music for surges
-  and quality (music lowers perceived effort and lifts mood, A; temptation bundling, B); one new thing a week (variety,
-  B); a short second run instead of a longer single when adding volume (P35); groups at talking pace (B). B/C.
-  RESEARCH_LOG 2026-11-22 (boredom).
+  run at the same effort (P32). Easy runs by time (long runs stay in km, P8); rotate sensory channels (stories/podcasts
+  on easy runs or the first half, music unlocked for surges/second half — temptation bundling, A/B); rotate long-run
+  archetypes (P36) plus a rotating process micro-challenge every 2–3 weeks (negative-split game, shoe A/B efficiency
+  test, zero-stop hydration drill); a short second run instead of a longer single when adding volume (P35); groups at
+  talking pace (B). B/C. RESEARCH_LOG 2026-11-22, 2026-11-28.
 
 ---
 

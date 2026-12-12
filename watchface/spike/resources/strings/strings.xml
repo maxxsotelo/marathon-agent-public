@@ -1,0 +1,7 @@
+<resources>
+    <strings>
+        <string id="AppName">FR165 Spike</string>
+        <string id="RelayUrlTitle">Relay URL</string>
+        <string id="FaceKeyTitle">Face key</string>
+    </strings>
+</resources>
